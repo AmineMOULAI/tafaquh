@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 import Hero from '@/components/Hero';
 import About from '@/components/About';
 import Axes from '@/components/Axes';
+import SalatSection from '@/components/SalatSection';
 import JalsaSection from '@/components/JalsaSection';
 import MawizaSection from '@/components/MawizaSection';
 import KhatmahSection from '@/components/KhatmahSection';
@@ -30,6 +31,7 @@ export default function HomeClientView({ lng }: { lng: string }) {
       <Hero lng={lng} />
       <About lng={lng} />
       <Axes lng={lng} />
+      <SalatSection lng={lng} />
       <JalsaSection lng={lng} />
       <MawizaSection lng={lng} />
       <KhatmahSection lng={lng} />

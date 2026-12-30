@@ -40,6 +40,7 @@
     "about": "À propos",
     "axes": "Les 5 Axes",
     "jalsa": "Jalsa",
+    "salat": "Prière 3D",
     "izkur": "Dhikr (Izkur)",
     "mawiza": "Plateforme Maw'izah",
     "khatmah": "Application Khatmah",
@@ -152,6 +153,20 @@
     "feature_3_desc": "Graphiques de vos lectures régulières, pages accomplies et séries de jours consécutifs.",
     "feature_4_title": "Rappels et Mode Hors Ligne",
     "feature_4_desc": "Notifications intelligentes pour vos lectures journalières avec fonctionnement 100% hors ligne."
+  },
+  "salat": {
+    "badge": "Expérience Éducative 3D Interactive",
+    "title": "Fiqh Interactif de la Prière (3D)",
+    "subtitle": "Maîtrisez chaque pilier et posture de la Salat selon les quatre écoles juridiques",
+    "description": "Explorez chaque mouvement de la prière à 360° avec l’axe vertébral, l’angle de 90° au Ruku, le guide vocal interactif et les preuves authentiques (Hanbalite, Malékite, Chaféite et Hanafite).",
+    "feature_1": "7 mouvements de prière animés en 3D",
+    "feature_2": "Comparaison des 4 écoles juridiques",
+    "feature_3": "Squelette d’équilibre & angle 90°",
+    "feature_4": "Guide audio et preuves authentiques",
+    "cta": "Ouvrir le Guide de Prière 3D",
+    "preview_header": "Aperçu • 3e Pilier : Ruku",
+    "preview_pill_1": "4 Écoles de Fiqh",
+    "preview_pill_2": "Axe d’équilibre"
   },
   "experts": {
     "badge": "Communauté Scientifique Tafaqquh",

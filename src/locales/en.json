@@ -40,6 +40,7 @@
     "about": "About",
     "axes": "5 Axes",
     "jalsa": "Jalsa",
+    "salat": "Salat 3D",
     "izkur": "Dhikr (Izkur)",
     "mawiza": "Maw'izah Platform",
     "khatmah": "Khatmah App",
@@ -152,6 +153,20 @@
     "feature_3_desc": "Visual performance charts showing pages read, recitation streaks, and weekly goals.",
     "feature_4_title": "Offline Habit Reminders",
     "feature_4_desc": "Custom smart notification reminders for your daily Quran portion with full offline support."
+  },
+  "salat": {
+    "badge": "Interactive 3D Learning Experience",
+    "title": "Interactive Fiqh of Prayer (3D)",
+    "subtitle": "Master every pillar and posture of Salat across the four schools of jurisprudence",
+    "description": "Explore each prayer movement from 360° with live skeletal alignment, the 90° Ruku angle indicator, spoken posture guidance, and authentic Hadith evidence across Hanbali, Maliki, Shafi‘i, and Hanafi rulings.",
+    "feature_1": "7 animated prayer movements in 3D",
+    "feature_2": "Hanbali, Maliki, Shafi‘i & Hanafi rulings",
+    "feature_3": "Skeleton overlay & 90° balance axis",
+    "feature_4": "Spoken audio guide & authentic Adilla",
+    "cta": "Launch 3D Prayer Guide",
+    "preview_header": "Preview • 3rd Pillar: Ruku",
+    "preview_pill_1": "4 Fiqh Schools",
+    "preview_pill_2": "Balance Axis"
   },
   "experts": {
     "badge": "Tafaqquh Scholarly Community",

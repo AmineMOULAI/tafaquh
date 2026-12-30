@@ -181,6 +181,16 @@ export default function Header({ lng }: { lng: string }) {
                 </Link>
               ))}
 
+              {/* Salat 3D Fiqh Pill Button */}
+              <Link
+                href={`/${lng}/salat`}
+                className="relative text-gold font-bold text-xs lg:text-sm font-tajawal hover:text-white transition-all py-1.5 px-3 border border-gold/50 rounded-xl bg-gradient-to-r from-gold/15 to-[#0B3B2C]/80 hover:bg-gold/25 flex items-center gap-1.5 shadow-[0_0_15px_rgba(212,175,55,0.25)] group/salat"
+                title={isAr ? 'منصة فقه الصلاة ثلاثية الأبعاد' : '3D Fiqh of Prayer'}
+              >
+                <StarGeometricIcon className="w-3.5 h-3.5 text-gold group-hover/salat:scale-110 transition-transform" />
+                <span>{isAr ? 'فقه الصلاة' : lng === 'fr' ? 'Prière 3D' : 'Salat 3D'}</span>
+              </Link>
+
               {/* Jalsa / Majalis Islamic Pill Button */}
               <Link
                 href={`/${lng}/jalsa`}
@@ -294,6 +304,15 @@ export default function Header({ lng }: { lng: string }) {
                   ))}
 
                   <div className="grid grid-cols-2 gap-2 pt-2">
+                    <Link
+                      href={`/${lng}/salat`}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="col-span-2 py-2.5 px-3 rounded-xl bg-gold/25 text-gold font-bold text-sm font-tajawal border border-gold/60 flex items-center justify-center gap-1.5"
+                    >
+                      <StarGeometricIcon className="w-4 h-4 text-gold" />
+                      <span>{isAr ? 'فقه الصلاة ثلاثي الأبعاد' : lng === 'fr' ? 'Fiqh de la Prière 3D' : '3D Fiqh of Prayer'}</span>
+                    </Link>
+
                     <Link
                       href={`/${lng}/jalsa`}
                       onClick={() => setMobileMenuOpen(false)}

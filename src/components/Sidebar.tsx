@@ -119,6 +119,31 @@ export default function Sidebar({ lng }: SidebarProps) {
             </span>
           )}
 
+          {/* Salat 3D Fiqh */}
+          <Link
+            href={`/${lng}/salat`}
+            onClick={() => setIsMobileSidebarOpen(false)}
+            className={`w-full p-3 rounded-2xl flex items-center gap-3 transition-all border group ${
+              theme === 'light'
+                ? 'bg-white/90 hover:bg-gold/15 text-[#123326] border-gold/50 shadow-sm'
+                : 'bg-gradient-to-r from-gold/20 to-[#0B3B2C]/80 hover:bg-gold/30 text-white border-gold/50 shadow-md'
+            }`}
+          >
+            <div className="w-9 h-9 rounded-xl bg-gold/25 text-gold flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform">
+              <CompassIcon className="w-4 h-4" />
+            </div>
+            {!isSidebarCollapsed && (
+              <div className="flex flex-col text-start flex-1">
+                <span className="text-sm font-bold font-tajawal text-gold">
+                  {isAr ? 'فقه الصلاة 3D' : lng === 'fr' ? 'Fiqh de la Prière 3D' : '3D Fiqh of Prayer'}
+                </span>
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-300 font-noto-naskh">
+                  {isAr ? 'شرح تفاعلي بالمذاهب الأربعة' : lng === 'fr' ? 'Postures & 4 écoles' : 'Postures & 4 Schools'}
+                </span>
+              </div>
+            )}
+          </Link>
+
           {/* Majalis (Jalsa) */}
           <Link
             href={`/${lng}/jalsa`}
