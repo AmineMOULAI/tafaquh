@@ -464,6 +464,7 @@ export default function SalatClientView({ lng }: SalatClientViewProps) {
           <div className={`space-y-3 ${mobileTab === 'viewer' ? 'block' : 'hidden lg:block'}`}>
             <PrayerViewer3D
               step={activeStep}
+              madhhab={activeMadhhab}
               lng={lang}
               theme={theme}
               cameraView={cameraView}
@@ -536,10 +537,10 @@ export default function SalatClientView({ lng }: SalatClientViewProps) {
                     </span>
                     <span className={`text-[10px] font-noto-naskh ${softText}`}>
                       {isAr
-                        ? 'محور العمود الفقري وزاوية 90°'
+                        ? 'شفافية الثوب 25% • العظام وزوايا 90°/180° ونقاط الارتكاز'
                         : lang === 'fr'
-                        ? 'Axe vertébral et angle 90°'
-                        : 'Spinal axis & 90° angle guide'}
+                        ? 'Tunique 25% • os, angles 90°/180° & appuis dorés'
+                        : '25% tunic • bones, 90°/180° & contact auras'}
                     </span>
                   </div>
                 </div>

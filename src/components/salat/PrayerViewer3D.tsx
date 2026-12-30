@@ -14,18 +14,31 @@ import {
   MoveRight,
   CircleDot,
   ArrowDownToLine,
+  Hand,
+  Footprints,
+  Info,
+  X,
 } from 'lucide-react';
 import {
   CAMERA_PRESETS,
   CameraViewId,
-  JointPose,
   LangCode,
+  MadhhabId,
   PrayerStepData,
   SALAT_UI_TEXT,
+  getResolvedStepPose,
 } from '@/data/salatData';
+import {
+  ArticulatedPrayerRig,
+  FullJointPose,
+  applyFullPose,
+  buildArticulatedPrayerRig,
+  interpolateFullPose,
+} from './prayerRig';
 
 interface PrayerViewer3DProps {
   step: PrayerStepData;
+  madhhab: MadhhabId;
   lng: LangCode;
   theme: 'dark' | 'light';
   cameraView: CameraViewId;
@@ -34,39 +47,10 @@ interface PrayerViewer3DProps {
   onToggleSkeleton: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
-  onHighlightStep?: () => void;
-}
-
-const DEG = Math.PI / 180;
-
-function lerp(a: number, b: number, t: number) {
-  return a + (b - a) * t;
 }
 
 function easeInOutCubic(t: number) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
-
-function interpolatePose(a: JointPose, b: JointPose, t: number): JointPose {
-  return {
-    pelvisY: lerp(a.pelvisY, b.pelvisY, t),
-    pelvisZ: lerp(a.pelvisZ, b.pelvisZ, t),
-    spineX: lerp(a.spineX, b.spineX, t),
-    chestX: lerp(a.chestX, b.chestX, t),
-    neckX: lerp(a.neckX, b.neckX, t),
-    shoulderRX: lerp(a.shoulderRX, b.shoulderRX, t),
-    shoulderRZ: lerp(a.shoulderRZ, b.shoulderRZ, t),
-    elbowRX: lerp(a.elbowRX, b.elbowRX, t),
-    shoulderLX: lerp(a.shoulderLX, b.shoulderLX, t),
-    shoulderLZ: lerp(a.shoulderLZ, b.shoulderLZ, t),
-    elbowLX: lerp(a.elbowLX, b.elbowLX, t),
-    hipRX: lerp(a.hipRX, b.hipRX, t),
-    kneeRX: lerp(a.kneeRX, b.kneeRX, t),
-    ankleRX: lerp(a.ankleRX, b.ankleRX, t),
-    hipLX: lerp(a.hipLX, b.hipLX, t),
-    kneeLX: lerp(a.kneeLX, b.kneeLX, t),
-    ankleLX: lerp(a.ankleLX, b.ankleLX, t),
-  };
 }
 
 function createPrayerMatTexture(): THREE.CanvasTexture {
@@ -74,11 +58,8 @@ function createPrayerMatTexture(): THREE.CanvasTexture {
   canvas.width = 512;
   canvas.height = 1024;
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return new THREE.CanvasTexture(canvas);
-  }
+  if (!ctx) return new THREE.CanvasTexture(canvas);
 
-  // Deep emerald woven base
   const bg = ctx.createLinearGradient(0, 0, 0, 1024);
   bg.addColorStop(0, '#0D4A36');
   bg.addColorStop(0.5, '#093828');
@@ -86,8 +67,7 @@ function createPrayerMatTexture(): THREE.CanvasTexture {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 512, 1024);
 
-  // Subtle woven textile sheen
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.05)';
+  ctx.strokeStyle = 'rgba(201, 162, 75, 0.06)';
   ctx.lineWidth = 1;
   for (let y = 0; y < 1024; y += 8) {
     ctx.beginPath();
@@ -96,8 +76,7 @@ function createPrayerMatTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Outer gold decorative border
-  ctx.strokeStyle = '#D4AF37';
+  ctx.strokeStyle = '#C9A24B';
   ctx.lineWidth = 14;
   ctx.strokeRect(24, 24, 464, 976);
 
@@ -105,21 +84,11 @@ function createPrayerMatTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 3;
   ctx.strokeRect(48, 48, 416, 928);
 
-  // Geometric border diamonds
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.45)';
-  for (let x = 68; x <= 444; x += 28) {
-    ctx.beginPath();
-    ctx.arc(x, 36, 3, 0, Math.PI * 2);
-    ctx.arc(x, 988, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Inner darker emerald panel
   ctx.fillStyle = '#06261B';
   ctx.fillRect(68, 72, 376, 880);
 
-  // Mihrab arch pointing toward top (Qibla +Z)
-  ctx.strokeStyle = '#D4AF37';
+  // Mihrab arch pointing toward Qibla (+Z)
+  ctx.strokeStyle = '#C9A24B';
   ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.moveTo(96, 890);
@@ -130,7 +99,6 @@ function createPrayerMatTexture(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.stroke();
 
-  // Inner arch highlight
   ctx.strokeStyle = 'rgba(249, 228, 152, 0.45)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -142,27 +110,15 @@ function createPrayerMatTexture(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.stroke();
 
-  // Subtle central medallion star
+  // Central subtle diamond star
   ctx.save();
   ctx.translate(256, 510);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.22)';
+  ctx.strokeStyle = 'rgba(201, 162, 75, 0.22)';
   ctx.lineWidth = 3;
   for (let i = 0; i < 2; i++) {
     ctx.rotate((Math.PI / 4) * i);
     ctx.strokeRect(-58, -58, 116, 116);
   }
-  ctx.beginPath();
-  ctx.arc(0, 0, 28, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  // Sujud spot subtle diamond near the top arch
-  ctx.save();
-  ctx.translate(256, 230);
-  ctx.strokeStyle = 'rgba(249, 228, 152, 0.5)';
-  ctx.lineWidth = 2;
-  ctx.rotate(Math.PI / 4);
-  ctx.strokeRect(-22, -22, 44, 44);
   ctx.restore();
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -173,9 +129,7 @@ function createPrayerMatTexture(): THREE.CanvasTexture {
 
 function formatTimer(seconds: number): string {
   const clamped = Math.max(0, Math.floor(seconds));
-  const m = String(Math.floor(clamped / 60)).padStart(2, '0');
-  const s = String(clamped % 60).padStart(2, '0');
-  return `${m}:${s}`;
+  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
 }
 
 interface ScreenAnnotation {
@@ -185,423 +139,9 @@ interface ScreenAnnotation {
   visible: boolean;
 }
 
-interface RigRefs {
-  root: THREE.Group;
-  pelvis: THREE.Group;
-  spine: THREE.Group;
-  chest: THREE.Group;
-  neck: THREE.Group;
-  head: THREE.Group;
-  shoulderR: THREE.Group;
-  elbowR: THREE.Group;
-  handR: THREE.Group;
-  shoulderL: THREE.Group;
-  elbowL: THREE.Group;
-  handL: THREE.Group;
-  hipR: THREE.Group;
-  kneeR: THREE.Group;
-  ankleR: THREE.Group;
-  hipL: THREE.Group;
-  kneeL: THREE.Group;
-  ankleL: THREE.Group;
-  skeletonGroup: THREE.Group;
-  boneLines: THREE.LineSegments;
-  boneJoints: THREE.Mesh[];
-  plumbLine: THREE.Line;
-  plumbRing: THREE.Mesh;
-  angleArcGroup: THREE.Group;
-}
-
-function buildArticulatedFigure(): RigRefs {
-  const root = new THREE.Group();
-
-  // Materials matching Tafaqquh emerald + gold + cream identity
-  const garmentMat = new THREE.MeshStandardMaterial({
-    color: 0xe6e1d3, // warm ivory thobe
-    roughness: 0.65,
-    metalness: 0.04,
-  });
-  const mantleMat = new THREE.MeshStandardMaterial({
-    color: 0x0f513a, // deep emerald educational vest/accent
-    roughness: 0.55,
-    metalness: 0.12,
-  });
-  const goldTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xd4af37,
-    roughness: 0.35,
-    metalness: 0.72,
-  });
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xcfb79b, // warm minimalist matte mannequin tone
-    roughness: 0.7,
-    metalness: 0.02,
-  });
-  const footMat = new THREE.MeshStandardMaterial({
-    color: 0x1e382e,
-    roughness: 0.75,
-    metalness: 0.05,
-  });
-
-  // Pelvis
-  const pelvis = new THREE.Group();
-  pelvis.position.set(0, 0.92, -0.25);
-  root.add(pelvis);
-
-  const pelvisMesh = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.145, 0.11, 10, 18),
-    mantleMat
-  );
-  pelvisMesh.rotation.z = Math.PI / 2;
-  pelvisMesh.castShadow = true;
-  pelvisMesh.receiveShadow = true;
-  pelvis.add(pelvisMesh);
-
-  // Subtle gold belt line
-  const beltMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.148, 0.155, 0.04, 20),
-    goldTrimMat
-  );
-  beltMesh.position.set(0, 0.07, 0);
-  beltMesh.scale.set(1.12, 1, 0.86);
-  pelvis.add(beltMesh);
-
-  // Spine (lower back)
-  const spine = new THREE.Group();
-  spine.position.set(0, 0.08, 0);
-  pelvis.add(spine);
-
-  const abdomenMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.135, 0.14, 0.24, 18),
-    garmentMat
-  );
-  abdomenMesh.position.set(0, 0.12, 0);
-  abdomenMesh.scale.set(1.12, 1, 0.82);
-  abdomenMesh.castShadow = true;
-  spine.add(abdomenMesh);
-
-  // Chest (upper torso)
-  const chest = new THREE.Group();
-  chest.position.set(0, 0.24, 0);
-  spine.add(chest);
-
-  const chestMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.175, 0.135, 0.28, 20),
-    garmentMat
-  );
-  chestMesh.position.set(0, 0.14, 0);
-  chestMesh.scale.set(1.12, 1, 0.78);
-  chestMesh.castShadow = true;
-  chest.add(chestMesh);
-
-  // Emerald vest/shoulder band
-  const shoulderBar = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.068, 0.30, 8, 16),
-    mantleMat
-  );
-  shoulderBar.rotation.z = Math.PI / 2;
-  shoulderBar.position.set(0, 0.245, 0);
-  shoulderBar.castShadow = true;
-  chest.add(shoulderBar);
-
-  // Subtle gold collar ring
-  const collar = new THREE.Mesh(
-    new THREE.TorusGeometry(0.075, 0.012, 10, 24),
-    goldTrimMat
-  );
-  collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 0.28, 0.005);
-  chest.add(collar);
-
-  // Neck + Head
-  const neck = new THREE.Group();
-  neck.position.set(0, 0.29, 0.005);
-  chest.add(neck);
-
-  const neckMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.052, 0.062, 0.10, 14),
-    skinMat
-  );
-  neckMesh.position.set(0, 0.04, 0);
-  neck.add(neckMesh);
-
-  const head = new THREE.Group();
-  head.position.set(0, 0.10, 0.01);
-  neck.add(head);
-
-  // Smooth, dignified feature-less head sphere
-  const headMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.108, 24, 20),
-    skinMat
-  );
-  headMesh.position.set(0, 0.085, 0);
-  headMesh.scale.set(0.92, 1.08, 0.98);
-  headMesh.castShadow = true;
-  head.add(headMesh);
-
-  // Minimalist emerald kufi cap with gold rim (indicates orientation clearly)
-  const capMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.103, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.48),
-    mantleMat
-  );
-  capMesh.position.set(0, 0.115, -0.005);
-  capMesh.scale.set(0.95, 0.9, 1.0);
-  head.add(capMesh);
-
-  const capRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.098, 0.008, 8, 24),
-    goldTrimMat
-  );
-  capRim.rotation.x = Math.PI / 2;
-  capRim.position.set(0, 0.118, -0.004);
-  capRim.scale.set(0.96, 1.0, 1.0);
-  head.add(capRim);
-
-  // Helper for Arms
-  const makeArm = (side: 1 | -1) => {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.215, 0.24, 0);
-    chest.add(shoulder);
-
-    const upperArm = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.048, 0.23, 8, 12),
-      garmentMat
-    );
-    upperArm.position.set(0, -0.135, 0);
-    upperArm.castShadow = true;
-    shoulder.add(upperArm);
-
-    const elbow = new THREE.Group();
-    elbow.position.set(0, -0.27, 0);
-    shoulder.add(elbow);
-
-    const elbowJoint = new THREE.Mesh(
-      new THREE.SphereGeometry(0.044, 12, 12),
-      goldTrimMat
-    );
-    elbow.add(elbowJoint);
-
-    const forearm = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.039, 0.21, 8, 12),
-      garmentMat
-    );
-    forearm.position.set(0, -0.125, 0);
-    forearm.castShadow = true;
-    elbow.add(forearm);
-
-    const hand = new THREE.Group();
-    hand.position.set(0, -0.255, 0.01);
-    elbow.add(hand);
-
-    const palm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.068, 0.095, 0.024),
-      skinMat
-    );
-    palm.position.set(0, -0.042, 0);
-    palm.castShadow = true;
-    hand.add(palm);
-
-    return { shoulder, elbow, hand };
-  };
-
-  const rightArm = makeArm(-1);
-  const leftArm = makeArm(1);
-
-  // Helper for Legs
-  const makeLeg = (side: 1 | -1) => {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.105, -0.02, 0);
-    pelvis.add(hip);
-
-    const thigh = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.068, 0.34, 8, 14),
-      garmentMat
-    );
-    thigh.position.set(0, -0.21, 0);
-    thigh.castShadow = true;
-    hip.add(thigh);
-
-    const knee = new THREE.Group();
-    knee.position.set(0, -0.43, 0);
-    hip.add(knee);
-
-    const shin = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.055, 0.34, 8, 14),
-      garmentMat
-    );
-    shin.position.set(0, -0.21, 0);
-    shin.castShadow = true;
-    knee.add(shin);
-
-    const ankle = new THREE.Group();
-    ankle.position.set(0, -0.43, 0);
-    knee.add(ankle);
-
-    const foot = new THREE.Mesh(
-      new THREE.BoxGeometry(0.092, 0.052, 0.215),
-      footMat
-    );
-    foot.position.set(0, -0.015, 0.065);
-    foot.castShadow = true;
-    foot.receiveShadow = true;
-    ankle.add(foot);
-
-    return { hip, knee, ankle };
-  };
-
-  const rightLeg = makeLeg(-1);
-  const leftLeg = makeLeg(1);
-
-  // Skeleton & Balance Overlay (world-space lines updated each frame)
-  const skeletonGroup = new THREE.Group();
-  skeletonGroup.visible = false;
-
-  // 15 segments * 2 endpoints * 3 floats
-  const segmentPositions = new Float32Array(15 * 2 * 3);
-  const lineGeom = new THREE.BufferGeometry();
-  lineGeom.setAttribute('position', new THREE.BufferAttribute(segmentPositions, 3));
-  const lineMat = new THREE.LineBasicMaterial({
-    color: 0xf9e498,
-    depthTest: false,
-    transparent: true,
-    opacity: 0.95,
-  });
-  const boneLines = new THREE.LineSegments(lineGeom, lineMat);
-  boneLines.renderOrder = 10;
-  skeletonGroup.add(boneLines);
-
-  const jointGeom = new THREE.SphereGeometry(0.026, 12, 12);
-  const jointMat = new THREE.MeshBasicMaterial({
-    color: 0xd4af37,
-    depthTest: false,
-    transparent: true,
-    opacity: 0.95,
-  });
-  const boneJoints: THREE.Mesh[] = [];
-  for (let i = 0; i < 16; i++) {
-    const j = new THREE.Mesh(jointGeom, jointMat);
-    j.renderOrder = 11;
-    skeletonGroup.add(j);
-    boneJoints.push(j);
-  }
-
-  // Vertical center-of-gravity plumb line
-  const plumbGeom = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(0, 0.9, -0.25),
-    new THREE.Vector3(0, 0.015, -0.25),
-  ]);
-  const plumbMat = new THREE.LineDashedMaterial({
-    color: 0x34d399,
-    dashSize: 0.05,
-    gapSize: 0.04,
-    depthTest: false,
-    transparent: true,
-    opacity: 0.9,
-  });
-  const plumbLine = new THREE.Line(plumbGeom, plumbMat);
-  plumbLine.renderOrder = 9;
-  skeletonGroup.add(plumbLine);
-
-  const plumbRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.09, 0.13, 32),
-    new THREE.MeshBasicMaterial({
-      color: 0x34d399,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.75,
-      depthTest: false,
-    })
-  );
-  plumbRing.rotation.x = -Math.PI / 2;
-  plumbRing.position.set(0, 0.018, -0.25);
-  plumbRing.renderOrder = 9;
-  skeletonGroup.add(plumbRing);
-
-  // 90° Angle Arc Indicator (positioned at hip during Ruku)
-  const angleArcGroup = new THREE.Group();
-  const arcPts: THREE.Vector3[] = [];
-  const arcR = 0.28;
-  for (let i = 0; i <= 24; i++) {
-    const a = (i / 24) * (Math.PI / 2);
-    // In YZ plane facing +Z (forward) and -Y (down toward legs)
-    arcPts.push(new THREE.Vector3(0.24, -Math.sin(a) * arcR, Math.cos(a) * arcR));
-  }
-  const arcLine = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(arcPts),
-    new THREE.LineBasicMaterial({ color: 0xf9e498, depthTest: false, transparent: true, opacity: 0.95 })
-  );
-  arcLine.renderOrder = 12;
-  angleArcGroup.add(arcLine);
-
-  // Right-angle square marker lines
-  const refH = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0.24, 0, 0),
-      new THREE.Vector3(0.24, 0, 0.42),
-    ]),
-    new THREE.LineBasicMaterial({ color: 0xd4af37, depthTest: false, transparent: true, opacity: 0.85 })
-  );
-  const refV = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0.24, 0, 0),
-      new THREE.Vector3(0.24, -0.42, 0),
-    ]),
-    new THREE.LineBasicMaterial({ color: 0xd4af37, depthTest: false, transparent: true, opacity: 0.85 })
-  );
-  refH.renderOrder = 12;
-  refV.renderOrder = 12;
-  angleArcGroup.add(refH, refV);
-  angleArcGroup.visible = false;
-
-  return {
-    root,
-    pelvis,
-    spine,
-    chest,
-    neck,
-    head,
-    shoulderR: rightArm.shoulder,
-    elbowR: rightArm.elbow,
-    handR: rightArm.hand,
-    shoulderL: leftArm.shoulder,
-    elbowL: leftArm.elbow,
-    handL: leftArm.hand,
-    hipR: rightLeg.hip,
-    kneeR: rightLeg.knee,
-    ankleR: rightLeg.ankle,
-    hipL: leftLeg.hip,
-    kneeL: leftLeg.knee,
-    ankleL: leftLeg.ankle,
-    skeletonGroup,
-    boneLines,
-    boneJoints,
-    plumbLine,
-    plumbRing,
-    angleArcGroup,
-  };
-}
-
-function applyPose(rig: RigRefs, p: JointPose, breathOffset: number) {
-  rig.pelvis.position.set(0, p.pelvisY, p.pelvisZ);
-  rig.spine.rotation.set((p.spineX + breathOffset * 0.6) * DEG, 0, 0);
-  rig.chest.rotation.set((p.chestX + breathOffset) * DEG, 0, 0);
-  rig.neck.rotation.set(p.neckX * DEG, 0, 0);
-
-  rig.shoulderR.rotation.set(p.shoulderRX * DEG, 0, p.shoulderRZ * DEG);
-  rig.elbowR.rotation.set(p.elbowRX * DEG, 0, 0);
-  rig.shoulderL.rotation.set(p.shoulderLX * DEG, 0, p.shoulderLZ * DEG);
-  rig.elbowL.rotation.set(p.elbowLX * DEG, 0, 0);
-
-  rig.hipR.rotation.set(p.hipRX * DEG, 0, 0);
-  rig.kneeR.rotation.set(p.kneeRX * DEG, 0, 0);
-  rig.ankleR.rotation.set(p.ankleRX * DEG, 0, 0);
-
-  rig.hipL.rotation.set(p.hipLX * DEG, 0, 0);
-  rig.kneeL.rotation.set(p.kneeLX * DEG, 0, 0);
-  rig.ankleL.rotation.set(p.ankleLX * DEG, 0, 0);
-}
-
 export default function PrayerViewer3D({
   step,
+  madhhab,
   lng,
   theme,
   cameraView,
@@ -613,18 +153,21 @@ export default function PrayerViewer3D({
 }: PrayerViewer3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false); // Start paused on exact hold posture so anatomy is crystal clear!
   const [speed, setSpeed] = useState<1 | 0.5>(1);
-  const [progress, setProgress] = useState(0.48); // Start right on the signature posture hold
+  const [progress, setProgress] = useState(0.5);
+  const [enableTashahhud, setEnableTashahhud] = useState(true);
+  const [showAnatomyPanel, setShowAnatomyPanel] = useState(true);
   const [activeTip, setActiveTip] = useState<{ stepId: string; id: string } | null>(null);
   const [annotationsPos, setAnnotationsPos] = useState<ScreenAnnotation[]>([]);
 
-  // Refs synced into the animation loop
   const stateRef = useRef({
     step,
-    isPlaying: true,
+    madhhab,
+    enableTashahhud: true,
+    isPlaying: false,
     speed: 1 as 1 | 0.5,
-    progress: 0.48,
+    progress: 0.5,
     needsProgressSync: false,
     showSkeleton,
     cameraView,
@@ -635,10 +178,11 @@ export default function PrayerViewer3D({
 
   useEffect(() => {
     stateRef.current.step = step;
-    // Snap gracefully to the iconic hold pose when switching steps (synced on next rAF tick)
-    stateRef.current.progress = 0.48;
+    stateRef.current.madhhab = madhhab;
+    stateRef.current.enableTashahhud = enableTashahhud;
+    stateRef.current.progress = 0.5;
     stateRef.current.needsProgressSync = true;
-  }, [step]);
+  }, [step, madhhab, enableTashahhud]);
 
   useEffect(() => {
     stateRef.current.isPlaying = isPlaying;
@@ -662,16 +206,13 @@ export default function PrayerViewer3D({
 
   const handleReset = useCallback(() => {
     stateRef.current.progress = 0;
+    stateRef.current.needsProgressSync = true;
     setProgress(0);
     setIsPlaying(true);
-    const preset = CAMERA_PRESETS[step.defaultCamera];
-    stateRef.current.camTargetPos.set(...preset.position);
-    stateRef.current.camTargetLook.set(...preset.target);
-    stateRef.current.isTransitioningCam = true;
     onCameraChange(step.defaultCamera);
   }, [step.defaultCamera, onCameraChange]);
 
-  // Mount Three.js scene once
+  // Mount Three.js WebGL scene
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -689,17 +230,17 @@ export default function PrayerViewer3D({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
 
     const camera = new THREE.PerspectiveCamera(
-      38,
+      36,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-      0.1,
-      50
+      0.08,
+      45
     );
     const initialPreset = CAMERA_PRESETS[stateRef.current.cameraView];
     camera.position.set(...initialPreset.position);
@@ -707,9 +248,9 @@ export default function PrayerViewer3D({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.minDistance = 1.45;
+    controls.minDistance = 0.42; // Allow crisp close-up inspection of fingers & toes!
     controls.maxDistance = 6.2;
-    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.maxPolarAngle = Math.PI * 0.495;
     controls.target.set(...initialPreset.target);
     controls.update();
 
@@ -718,107 +259,115 @@ export default function PrayerViewer3D({
     };
     controls.addEventListener('start', cancelCamTransition);
 
-    // Lighting — soft emerald-gold studio look
-    const hemi = new THREE.HemisphereLight(0xfdfbf7, 0x0b3b2c, 1.05);
+    // ===== SOFT 3-POINT STUDIO LIGHTING (Key + Fill + Rim + Hemisphere) =====
+    // Soft ambient hemisphere so zero shadows are crushed black
+    const hemi = new THREE.HemisphereLight(0xfdfbf7, 0x164a38, 1.05);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff5dc, 1.75);
-    keyLight.position.set(2.8, 4.8, 2.5);
+    // 1. Key Light (warm front-right soft key casting gentle PCF shadows)
+    const keyLight = new THREE.DirectionalLight(0xfff6e2, 1.65);
+    keyLight.position.set(2.4, 4.4, 2.8);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 0.5;
     keyLight.shadow.camera.far = 14;
-    keyLight.shadow.camera.left = -2.2;
-    keyLight.shadow.camera.right = 2.2;
-    keyLight.shadow.camera.top = 2.4;
-    keyLight.shadow.camera.bottom = -2.2;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.camera.left = -2.0;
+    keyLight.shadow.camera.right = 2.0;
+    keyLight.shadow.camera.top = 2.2;
+    keyLight.shadow.camera.bottom = -2.0;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.radius = 4;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xd4af37, 0.85);
-    rimLight.position.set(-2.8, 2.4, -2.5);
+    // 2. Fill Light (gentle cool-cream left-side fill revealing finger creases & toe contours)
+    const fillLight = new THREE.DirectionalLight(0xd9eee5, 1.0);
+    fillLight.position.set(-2.6, 1.8, 2.2);
+    scene.add(fillLight);
+
+    // 3. Rim Light (warm golden rear rim separating silhouette crisply from emerald backdrop)
+    const rimLight = new THREE.DirectionalLight(0xe5c16a, 1.15);
+    rimLight.position.set(-1.8, 2.8, -3.0);
     scene.add(rimLight);
 
-    // Architectural circular floor pedestal with subtle gold ring
-    const floorGeom = new THREE.CircleGeometry(2.35, 64);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x07261c,
-      roughness: 0.88,
-      metalness: 0.08,
-    });
-    const floor = new THREE.Mesh(floorGeom, floorMat);
+    // Subtle ground bounce light underneath to illuminate palm creases & tucked toes in Sujud!
+    const bounceLight = new THREE.PointLight(0xdcf5e9, 0.55, 3.2);
+    bounceLight.position.set(0.5, 0.25, 0.6);
+    scene.add(bounceLight);
+
+    // Architectural circular floor pedestal
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(2.35, 64),
+      new THREE.MeshStandardMaterial({ color: 0x07261c, roughness: 0.9, metalness: 0.05 })
+    );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const ringGeom = new THREE.RingGeometry(1.52, 1.55, 64);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xd4af37,
-      transparent: true,
-      opacity: 0.35,
-      side: THREE.DoubleSide,
-    });
-    const goldRing = new THREE.Mesh(ringGeom, ringMat);
+    const goldRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.52, 1.55, 64),
+      new THREE.MeshBasicMaterial({ color: 0xc9a24b, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    );
     goldRing.rotation.x = -Math.PI / 2;
     goldRing.position.y = 0.004;
     scene.add(goldRing);
 
-    const outerRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.28, 2.31, 64),
-      new THREE.MeshBasicMaterial({
-        color: 0xd4af37,
-        transparent: true,
-        opacity: 0.22,
-        side: THREE.DoubleSide,
-      })
-    );
-    outerRing.rotation.x = -Math.PI / 2;
-    outerRing.position.y = 0.003;
-    scene.add(outerRing);
-
     // Prayer Mat (Sajjada)
     const matTexture = createPrayerMatTexture();
-    const matGeom = new THREE.BoxGeometry(0.92, 0.016, 1.66);
     const matSide = new THREE.MeshStandardMaterial({ color: 0x0b3b2c, roughness: 0.85 });
-    const matTop = new THREE.MeshStandardMaterial({ map: matTexture, roughness: 0.8, metalness: 0.05 });
-    const prayerMat = new THREE.Mesh(matGeom, [matSide, matSide, matTop, matSide, matSide, matSide]);
-    prayerMat.position.set(0, 0.008, 0.06);
+    const matTop = new THREE.MeshStandardMaterial({ map: matTexture, roughness: 0.82, metalness: 0.04 });
+    const prayerMat = new THREE.Mesh(
+      new THREE.BoxGeometry(0.96, 0.016, 1.72),
+      [matSide, matSide, matTop, matSide, matSide, matSide]
+    );
+    prayerMat.position.set(0, 0.008, -0.02);
     prayerMat.receiveShadow = true;
     scene.add(prayerMat);
 
-    // Subtle Qibla compass chevron on the front edge
+    // Qibla direction chevron
     const qiblaChevron = new THREE.Mesh(
-      new THREE.ConeGeometry(0.055, 0.12, 3),
-      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.7, roughness: 0.3 })
+      new THREE.ConeGeometry(0.052, 0.11, 3),
+      new THREE.MeshStandardMaterial({ color: 0xc9a24b, metalness: 0.7, roughness: 0.3 })
     );
     qiblaChevron.rotation.x = Math.PI / 2;
-    qiblaChevron.position.set(0, 0.016, 1.02);
+    qiblaChevron.position.set(0, 0.016, 0.96);
     scene.add(qiblaChevron);
 
-    // Articulated Figure + Skeleton Overlay
-    const rig = buildArticulatedFigure();
+    // ===== HIGH-PRECISION ARTICULATED RIG =====
+    const rig: ArticulatedPrayerRig = buildArticulatedPrayerRig();
     scene.add(rig.root);
     scene.add(rig.skeletonGroup);
-    scene.add(rig.angleArcGroup);
+    scene.add(rig.angle90Group);
+    scene.add(rig.axis180Line);
+    for (const aura of rig.contactAuras) {
+      scene.add(aura);
+    }
 
-    // Reusable temporary vectors
+    // Reusable vectors
     const vPelvis = new THREE.Vector3();
-    const vSpine = new THREE.Vector3();
-    const vChest = new THREE.Vector3();
+    const vLumbar = new THREE.Vector3();
+    const vThoracic = new THREE.Vector3();
+    const vCervical = new THREE.Vector3();
     const vHead = new THREE.Vector3();
-    const vShoulderR = new THREE.Vector3();
-    const vElbowR = new THREE.Vector3();
-    const vHandR = new THREE.Vector3();
-    const vShoulderL = new THREE.Vector3();
-    const vElbowL = new THREE.Vector3();
-    const vHandL = new THREE.Vector3();
+    const vForehead = new THREE.Vector3();
+    const vShR = new THREE.Vector3();
+    const vElR = new THREE.Vector3();
+    const vWrR = new THREE.Vector3();
+    const vShL = new THREE.Vector3();
+    const vElL = new THREE.Vector3();
+    const vWrL = new THREE.Vector3();
     const vHipR = new THREE.Vector3();
-    const vKneeR = new THREE.Vector3();
-    const vAnkleR = new THREE.Vector3();
+    const vKnR = new THREE.Vector3();
+    const vAnR = new THREE.Vector3();
+    const vToeR = new THREE.Vector3();
     const vHipL = new THREE.Vector3();
-    const vKneeL = new THREE.Vector3();
-    const vAnkleL = new THREE.Vector3();
+    const vKnL = new THREE.Vector3();
+    const vAnL = new THREE.Vector3();
+    const vToeL = new THREE.Vector3();
     const vProj = new THREE.Vector3();
+    const vMidHands = new THREE.Vector3();
+    const vMidFeet = new THREE.Vector3();
+    const vDynPos = new THREE.Vector3();
+    const vDynLook = new THREE.Vector3();
 
     const setSeg = (arr: Float32Array, idx: number, a: THREE.Vector3, b: THREE.Vector3) => {
       const o = idx * 6;
@@ -840,78 +389,81 @@ export default function PrayerViewer3D({
       const elapsed = clock.elapsedTime;
       const st = stateRef.current;
 
-      // Advance timeline
       if (st.isPlaying) {
         const dur = Math.max(4, st.step.durationSeconds);
         st.progress = (st.progress + (dt * st.speed) / dur) % 1;
       }
 
-      // Compute pose interpolation across Entry -> Hold -> Exit
+      const resolved = getResolvedStepPose(st.step, st.madhhab, st.enableTashahhud);
       const p = st.progress;
-      let pose: JointPose;
+      let pose: FullJointPose;
       if (p < 0.28) {
-        pose = interpolatePose(st.step.poseEntry, st.step.poseHold, easeInOutCubic(p / 0.28));
+        pose = interpolateFullPose(resolved.entry, resolved.hold, easeInOutCubic(p / 0.28));
       } else if (p < 0.72) {
-        pose = st.step.poseHold;
+        pose = resolved.hold;
       } else {
-        pose = interpolatePose(st.step.poseHold, st.step.poseExit, easeInOutCubic((p - 0.72) / 0.28));
+        pose = interpolateFullPose(resolved.hold, resolved.exit, easeInOutCubic((p - 0.72) / 0.28));
       }
 
-      const breath = Math.sin(elapsed * 2.1) * 0.9;
-      applyPose(rig, pose, breath);
+      const breath = Math.sin(elapsed * 2.0) * 0.65;
+      applyFullPose(rig, pose, breath, dt, elapsed, st.showSkeleton);
       rig.root.updateMatrixWorld(true);
 
-      // Extract bone world coordinates
+      // Extract exact world-space positions
       rig.pelvis.getWorldPosition(vPelvis);
-      rig.spine.getWorldPosition(vSpine);
-      rig.chest.getWorldPosition(vChest);
+      rig.lumbarSpine.getWorldPosition(vLumbar);
+      rig.thoracicSpine.getWorldPosition(vThoracic);
+      rig.cervicalSpine.getWorldPosition(vCervical);
       rig.head.getWorldPosition(vHead);
-      rig.shoulderR.getWorldPosition(vShoulderR);
-      rig.elbowR.getWorldPosition(vElbowR);
-      rig.handR.getWorldPosition(vHandR);
-      rig.shoulderL.getWorldPosition(vShoulderL);
-      rig.elbowL.getWorldPosition(vElbowL);
-      rig.handL.getWorldPosition(vHandL);
+      rig.foreheadMarker.getWorldPosition(vForehead);
+      rig.shoulderR.getWorldPosition(vShR);
+      rig.elbowR.getWorldPosition(vElR);
+      rig.handR.wrist.getWorldPosition(vWrR);
+      rig.shoulderL.getWorldPosition(vShL);
+      rig.elbowL.getWorldPosition(vElL);
+      rig.handL.wrist.getWorldPosition(vWrL);
       rig.hipR.getWorldPosition(vHipR);
-      rig.kneeR.getWorldPosition(vKneeR);
-      rig.ankleR.getWorldPosition(vAnkleR);
+      rig.kneeR.getWorldPosition(vKnR);
+      rig.footR.ankle.getWorldPosition(vAnR);
+      rig.footR.toePivot.getWorldPosition(vToeR);
       rig.hipL.getWorldPosition(vHipL);
-      rig.kneeL.getWorldPosition(vKneeL);
-      rig.ankleL.getWorldPosition(vAnkleL);
+      rig.kneeL.getWorldPosition(vKnL);
+      rig.footL.ankle.getWorldPosition(vAnL);
+      rig.footL.toePivot.getWorldPosition(vToeL);
 
-      // Update Skeleton & Balance Overlay
+      // Update Skeleton Bone Lines & Joint Spheres
       rig.skeletonGroup.visible = st.showSkeleton;
       if (st.showSkeleton) {
         const arr = (rig.boneLines.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-        setSeg(arr, 0, vPelvis, vSpine);
-        setSeg(arr, 1, vSpine, vChest);
-        setSeg(arr, 2, vChest, vHead);
-        setSeg(arr, 3, vChest, vShoulderR);
-        setSeg(arr, 4, vShoulderR, vElbowR);
-        setSeg(arr, 5, vElbowR, vHandR);
-        setSeg(arr, 6, vChest, vShoulderL);
-        setSeg(arr, 7, vShoulderL, vElbowL);
-        setSeg(arr, 8, vElbowL, vHandL);
-        setSeg(arr, 9, vPelvis, vHipR);
-        setSeg(arr, 10, vHipR, vKneeR);
-        setSeg(arr, 11, vKneeR, vAnkleR);
-        setSeg(arr, 12, vPelvis, vHipL);
-        setSeg(arr, 13, vHipL, vKneeL);
-        setSeg(arr, 14, vKneeL, vAnkleL);
+        setSeg(arr, 0, vPelvis, vLumbar);
+        setSeg(arr, 1, vLumbar, vThoracic);
+        setSeg(arr, 2, vThoracic, vCervical);
+        setSeg(arr, 3, vCervical, vHead);
+        setSeg(arr, 4, vThoracic, vShR);
+        setSeg(arr, 5, vShR, vElR);
+        setSeg(arr, 6, vElR, vWrR);
+        setSeg(arr, 7, vThoracic, vShL);
+        setSeg(arr, 8, vShL, vElL);
+        setSeg(arr, 9, vElL, vWrL);
+        setSeg(arr, 10, vPelvis, vHipR);
+        setSeg(arr, 11, vHipR, vKnR);
+        setSeg(arr, 12, vKnR, vAnR);
+        setSeg(arr, 13, vAnR, vToeR);
+        setSeg(arr, 14, vPelvis, vHipL);
+        setSeg(arr, 15, vHipL, vKnL);
+        setSeg(arr, 16, vKnL, vAnL);
+        setSeg(arr, 17, vAnL, vToeL);
         rig.boneLines.geometry.attributes.position.needsUpdate = true;
 
         const pts = [
-          vPelvis, vSpine, vChest, vHead,
-          vShoulderR, vElbowR, vHandR,
-          vShoulderL, vElbowL, vHandL,
-          vHipR, vKneeR, vAnkleR,
-          vHipL, vKneeL, vAnkleL,
+          vPelvis, vLumbar, vThoracic, vCervical, vHead,
+          vShR, vElR, vWrR, vShL, vElL, vWrL,
+          vHipR, vKnR, vAnR, vToeR, vHipL, vKnL, vAnL, vToeL,
         ];
         pts.forEach((pt, idx) => rig.boneJoints[idx]?.position.copy(pt));
 
-        // Center of gravity plumb line
         const pArr = (rig.plumbLine.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-        const cogZ = (vPelvis.z + vChest.z) * 0.5;
+        const cogZ = (vPelvis.z + vThoracic.z) * 0.5;
         pArr[0] = vPelvis.x;
         pArr[1] = vPelvis.y + 0.08;
         pArr[2] = cogZ;
@@ -923,29 +475,55 @@ export default function PrayerViewer3D({
         rig.plumbRing.position.set(vPelvis.x, 0.02, cogZ);
       }
 
-      // Show 90° arc on Ruku during hold or whenever skeleton is active
-      const showArc = Boolean(st.step.angleArc) && (st.showSkeleton || (p > 0.25 && p < 0.75));
-      rig.angleArcGroup.visible = showArc;
-      if (showArc) {
-        rig.angleArcGroup.position.set(0, vPelvis.y, vPelvis.z);
-      }
+      // 90° Angle Arc (Ruku) & 180° Axis Line (Qiyam / I'tidal)
+      const deg = st.step.angleBadge?.degrees;
+      const show90 = deg === 90 && (st.showSkeleton || (p > 0.25 && p < 0.75));
+      rig.angle90Group.visible = show90;
+      if (show90) rig.angle90Group.position.set(0, vPelvis.y, vPelvis.z);
 
-      // Smooth camera transition
+      const show180 = deg === 180 && st.showSkeleton;
+      rig.axis180Line.visible = show180;
+      if (show180) rig.axis180Line.position.set(vPelvis.x, 0, vPelvis.z - (-0.25));
+
+      // Smart Dynamic Zoom Camera Targeting (Hands / Feet close-up tracks the live bones!)
       if (st.isTransitioningCam) {
-        camera.position.lerp(st.camTargetPos, 0.085);
-        controls.target.lerp(st.camTargetLook, 0.085);
-        if (
-          camera.position.distanceTo(st.camTargetPos) < 0.015 &&
-          controls.target.distanceTo(st.camTargetLook) < 0.015
-        ) {
-          st.isTransitioningCam = false;
+        const preset = CAMERA_PRESETS[st.cameraView];
+        if (preset.dynamicFocus === 'hands') {
+          if (st.step.supportsTashahhudToggle && st.enableTashahhud) {
+            // Focus straight onto the RIGHT hand performing Tashahhud Halaqa!
+            vDynLook.copy(vWrR).add(new THREE.Vector3(0, -0.04, 0.05));
+            vDynPos.copy(vDynLook).add(new THREE.Vector3(-0.32, 0.20, 0.34));
+          } else {
+            vMidHands.addVectors(vWrR, vWrL).multiplyScalar(0.5);
+            vDynLook.copy(vMidHands).add(new THREE.Vector3(0, -0.03, 0.04));
+            vDynPos.copy(vDynLook).add(new THREE.Vector3(0.46, 0.28, 0.56));
+          }
+          camera.position.lerp(vDynPos, 0.09);
+          controls.target.lerp(vDynLook, 0.09);
+          if (camera.position.distanceTo(vDynPos) < 0.012) st.isTransitioningCam = false;
+        } else if (preset.dynamicFocus === 'feet') {
+          vMidFeet.addVectors(vAnR, vAnL).add(vToeR).add(vToeL).multiplyScalar(0.25);
+          vDynLook.copy(vMidFeet).add(new THREE.Vector3(0, 0.03, 0.02));
+          vDynPos.copy(vDynLook).add(new THREE.Vector3(0.76, 0.30, 0.42));
+          camera.position.lerp(vDynPos, 0.09);
+          controls.target.lerp(vDynLook, 0.09);
+          if (camera.position.distanceTo(vDynPos) < 0.012) st.isTransitioningCam = false;
+        } else {
+          camera.position.lerp(st.camTargetPos, 0.09);
+          controls.target.lerp(st.camTargetLook, 0.09);
+          if (
+            camera.position.distanceTo(st.camTargetPos) < 0.015 &&
+            controls.target.distanceTo(st.camTargetLook) < 0.015
+          ) {
+            st.isTransitioningCam = false;
+          }
         }
       }
 
       controls.update();
       renderer.render(scene, camera);
 
-      // Throttled UI sync for timeline & 2D projected annotation pins (~20 fps)
+      // Throttled UI sync for timeline & projected 2D annotations
       if (st.needsProgressSync || elapsed - lastUiSync > 0.05) {
         lastUiSync = elapsed;
         if (st.isPlaying || st.needsProgressSync) {
@@ -956,20 +534,16 @@ export default function PrayerViewer3D({
         const w = container.clientWidth;
         const h = container.clientHeight;
         const projected: ScreenAnnotation[] = st.step.annotations.map((ann) => {
-          let anchor = vSpine;
-          if (ann.boneKey === 'head') anchor = vHead;
-          else if (ann.boneKey === 'hands') anchor = vHandL;
-          else if (ann.boneKey === 'knees') anchor = vKneeL;
-          else if (ann.boneKey === 'feet') anchor = vAnkleL;
+          let anchor = vThoracic;
+          if (ann.boneKey === 'head') anchor = vForehead;
+          else if (ann.boneKey === 'hands') anchor = vWrR;
+          else if (ann.boneKey === 'knees') anchor = vKnL;
+          else if (ann.boneKey === 'feet') anchor = vToeL;
           else if (ann.boneKey === 'backAngle') anchor = vPelvis;
 
-          vProj.set(
-            anchor.x + ann.offset[0],
-            anchor.y + ann.offset[1],
-            anchor.z + ann.offset[2]
-          );
+          vProj.set(anchor.x + ann.offset[0], anchor.y + ann.offset[1], anchor.z + ann.offset[2]);
           vProj.project(camera);
-          const visible = vProj.z < 1 && vProj.x >= -0.95 && vProj.x <= 0.95 && vProj.y >= -0.9 && vProj.y <= 0.9;
+          const visible = vProj.z < 1 && vProj.x >= -0.94 && vProj.x <= 0.94 && vProj.y >= -0.88 && vProj.y <= 0.88;
           return {
             id: ann.id,
             x: (vProj.x * 0.5 + 0.5) * w,
@@ -983,7 +557,6 @@ export default function PrayerViewer3D({
 
     animate();
 
-    // Handle container resize cleanly (including fullscreen toggles & sidebar collapse)
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
       const w = Math.max(1, container.clientWidth);
@@ -1009,6 +582,8 @@ export default function PrayerViewer3D({
     { id: 'side', icon: MoveRight },
     { id: 'front', icon: CircleDot },
     { id: 'top', icon: ArrowDownToLine },
+    { id: 'hands', icon: Hand },
+    { id: 'feet', icon: Footprints },
   ];
 
   const activePhaseIdx = progress < 0.28 ? 0 : progress < 0.72 ? 1 : 2;
@@ -1017,18 +592,16 @@ export default function PrayerViewer3D({
   return (
     <div
       className={`relative rounded-3xl overflow-hidden border-2 border-gold/40 shadow-[0_24px_60px_rgba(0,0,0,0.35)] flex flex-col ${
-        isFullscreen
-          ? 'fixed inset-3 md:inset-6 z-[70] rounded-3xl'
-          : 'min-h-[480px] lg:min-h-[580px] h-full'
+        isFullscreen ? 'fixed inset-3 md:inset-6 z-[70]' : 'min-h-[520px] lg:min-h-[630px] h-full'
       }`}
       style={{
         background:
           theme === 'light'
-            ? 'radial-gradient(circle at 50% 38%, #186248 0%, #0D3E2D 55%, #072219 100%)'
-            : 'radial-gradient(circle at 50% 38%, #14533C 0%, #0B3B2C 45%, #051610 100%)',
+            ? 'radial-gradient(circle at 50% 42%, #196449 0%, #0D3E2D 55%, #072219 100%)'
+            : 'radial-gradient(circle at 50% 42%, #14533C 0%, #0B3B2C 48%, #051610 100%)',
       }}
     >
-      {/* Subtle geometric background watermark */}
+      {/* Subtle geometric watermark */}
       <div
         className="absolute inset-0 opacity-[0.045] pointer-events-none"
         style={{
@@ -1037,37 +610,50 @@ export default function PrayerViewer3D({
         }}
       />
 
-      {/* Top Overlay Header inside Viewer */}
+      {/* Top Overlay Toolbar */}
       <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 p-3 md:p-4">
-        {/* Step Dhikr Pill */}
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[#071A12]/70 backdrop-blur-md border border-gold/35 text-gold shadow-lg">
+        {/* Step Pill */}
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#071A12]/75 backdrop-blur-md border border-gold/35 text-gold shadow-lg">
           <span className="w-6 h-6 rounded-full bg-gold text-[#0B3B2C] text-xs font-bold font-tajawal flex items-center justify-center flex-shrink-0">
             {step.number}
           </span>
           <div className="flex flex-col leading-tight">
-            <span className="text-sm font-bold font-tajawal text-white">{step.title[lng]}</span>
-            <span className="text-xs font-quran text-gold-light/90">{step.dhikr}</span>
+            <span className="text-xs md:text-sm font-bold font-tajawal text-white">{step.title[lng]}</span>
+            <div className="flex items-center gap-2">
+              {step.angleBadge && (
+                <span className="text-[10px] text-emerald-300 font-mono font-bold">{step.angleBadge.label[lng]}</span>
+              )}
+              {step.contactCountBadge && (
+                <span className="text-[10px] text-gold-light font-tajawal">{step.contactCountBadge[lng]}</span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Camera Preset Pills + Skeleton & Fullscreen Quick Actions */}
+        {/* Camera Presets (including Hands & Feet Zoom!) */}
         <div className="flex flex-wrap items-center gap-1.5">
           {cameraButtons.map((btn) => {
             const Icon = btn.icon;
             const active = cameraView === btn.id;
+            const isDetail = btn.id === 'hands' || btn.id === 'feet';
             return (
               <button
                 key={btn.id}
                 type="button"
                 onClick={() => onCameraChange(btn.id)}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold font-tajawal flex items-center gap-1 transition-all border backdrop-blur-md cursor-pointer ${
+                title={CAMERA_PRESETS[btn.id].label[lng]}
+                className={`px-2 py-1.5 rounded-xl text-[11px] font-bold font-tajawal flex items-center gap-1 transition-all border backdrop-blur-md cursor-pointer ${
                   active
-                    ? 'bg-gold text-[#0B3B2C] border-gold shadow-[0_0_14px_rgba(212,175,55,0.45)]'
-                    : 'bg-[#071A12]/65 text-gold-light/90 border-gold/30 hover:bg-gold/20 hover:border-gold/60'
+                    ? 'bg-gold text-[#0B3B2C] border-gold shadow-[0_0_14px_rgba(212,175,55,0.5)]'
+                    : isDetail
+                    ? 'bg-emerald-950/80 text-gold-light border-gold/55 hover:bg-gold/25'
+                    : 'bg-[#071A12]/70 text-gold-light/90 border-gold/30 hover:bg-gold/20'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{CAMERA_PRESETS[btn.id].label[lng]}</span>
+                <span className={isDetail ? 'inline' : 'hidden xl:inline'}>
+                  {CAMERA_PRESETS[btn.id].label[lng]}
+                </span>
               </button>
             );
           })}
@@ -1078,8 +664,8 @@ export default function PrayerViewer3D({
             title={SALAT_UI_TEXT.skeletonToggle[lng]}
             className={`p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
               showSkeleton
-                ? 'bg-emerald-400/25 border-emerald-300 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.4)]'
-                : 'bg-[#071A12]/65 border-gold/30 text-gold hover:bg-gold/20'
+                ? 'bg-emerald-400/25 border-emerald-300 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.45)]'
+                : 'bg-[#071A12]/70 border-gold/30 text-gold hover:bg-gold/20'
             }`}
           >
             <Eye className="w-4 h-4" />
@@ -1087,30 +673,32 @@ export default function PrayerViewer3D({
 
           <button
             type="button"
+            onClick={() => setShowAnatomyPanel((v) => !v)}
+            title="Anatomy guide"
+            className={`p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+              showAnatomyPanel
+                ? 'bg-gold/25 border-gold text-gold-light'
+                : 'bg-[#071A12]/70 border-gold/30 text-gold hover:bg-gold/20'
+            }`}
+          >
+            <Info className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleFullscreen}
             title={isFullscreen ? SALAT_UI_TEXT.exitFullscreenBtn[lng] : SALAT_UI_TEXT.fullscreenBtn[lng]}
-            className="p-1.5 rounded-xl border border-gold/35 bg-[#071A12]/65 text-gold hover:bg-gold/20 backdrop-blur-md transition-all cursor-pointer"
+            className="p-1.5 rounded-xl border border-gold/35 bg-[#071A12]/70 text-gold hover:bg-gold/20 backdrop-blur-md transition-all cursor-pointer"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
-      {/* Center 3D Canvas Area */}
-      <div className="relative flex-1 min-h-[340px] w-full">
+      {/* Center 3D Viewport */}
+      <div className="relative flex-1 min-h-[380px] w-full">
         {webglError ? (
-          /* Clean SVG fallback when WebGL is unavailable */
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-gold-light">
-            <svg viewBox="0 0 260 220" className="w-60 h-52 opacity-90" fill="none">
-              <line x1="20" y1="195" x2="240" y2="195" stroke="#D4AF37" strokeWidth="3" strokeLinecap="round" />
-              {/* Simplified Ruku side profile fallback */}
-              <circle cx="178" cy="96" r="14" stroke="#F9E498" strokeWidth="3" />
-              <line x1="90" y1="98" x2="164" y2="98" stroke="#F9E498" strokeWidth="5" strokeLinecap="round" />
-              <line x1="90" y1="98" x2="90" y2="190" stroke="#F9E498" strokeWidth="5" strokeLinecap="round" />
-              <line x1="145" y1="100" x2="108" y2="152" stroke="#D4AF37" strokeWidth="4" strokeLinecap="round" />
-              <path d="M90 124 A26 26 0 0 0 116 98" stroke="#34D399" strokeWidth="2.5" fill="none" />
-              <text x="120" y="132" fill="#34D399" fontSize="12" fontWeight="bold">90°</text>
-            </svg>
             <p className="text-sm font-tajawal text-white/90">{step.title[lng]}</p>
             <p className="text-xs text-gold/75 mt-1">{step.dhikrTranslation[lng]}</p>
           </div>
@@ -1121,43 +709,33 @@ export default function PrayerViewer3D({
           />
         )}
 
-        {/* 2D Projected Floating Annotations (Hotspots) */}
+        {/* Projected 2D Floating Annotations */}
         {!webglError &&
           annotationsPos.map((pos) => {
             if (!pos.visible) return null;
             const ann = step.annotations.find((a) => a.id === pos.id);
             if (!ann) return null;
             const isOpen = activeTip?.stepId === step.id && activeTip.id === ann.id;
-
             return (
               <div
                 key={ann.id}
-                style={{
-                  left: `${pos.x}px`,
-                  top: `${pos.y}px`,
-                  transform: 'translate(-50%, -50%)',
-                }}
+                style={{ left: `${pos.x}px`, top: `${pos.y}px`, transform: 'translate(-50%, -50%)' }}
                 className="absolute z-10 pointer-events-auto"
               >
                 <button
                   type="button"
                   onClick={() => setActiveTip(isOpen ? null : { stepId: step.id, id: ann.id })}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold font-tajawal whitespace-nowrap shadow-xl backdrop-blur-md border transition-transform hover:scale-105 cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold font-tajawal whitespace-nowrap shadow-xl backdrop-blur-md border transition-transform hover:scale-105 cursor-pointer ${
                     ann.accent
-                      ? 'bg-[#0B3B2C]/90 border-gold text-gold-light shadow-[0_0_16px_rgba(212,175,55,0.45)]'
-                      : 'bg-[#071A12]/80 border-gold/45 text-white/95'
+                      ? 'bg-[#0B3B2C]/92 border-gold text-gold-light shadow-[0_0_14px_rgba(212,175,55,0.45)]'
+                      : 'bg-[#071A12]/85 border-gold/45 text-white/95'
                   }`}
                 >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      ann.accent ? 'bg-gold animate-pulse' : 'bg-emerald-300'
-                    }`}
-                  />
+                  <span className={`w-1.5 h-1.5 rounded-full ${ann.accent ? 'bg-gold animate-pulse' : 'bg-emerald-300'}`} />
                   <span>{ann.label[lng]}</span>
                 </button>
-
                 {isOpen && (
-                  <div className="mt-1.5 max-w-[210px] p-2.5 rounded-xl bg-[#071A12]/95 border border-gold/50 text-white text-[11px] font-noto-naskh leading-relaxed shadow-2xl backdrop-blur-xl">
+                  <div className="mt-1 max-w-[200px] p-2 rounded-xl bg-[#071A12]/95 border border-gold/50 text-white text-[11px] font-noto-naskh leading-relaxed shadow-2xl backdrop-blur-xl">
                     {ann.detail[lng]}
                   </div>
                 )}
@@ -1165,26 +743,61 @@ export default function PrayerViewer3D({
             );
           })}
 
-        {/* Subtle interactive drag hint */}
-        <div className="pointer-events-none absolute bottom-2 start-3 z-10 px-2.5 py-1 rounded-full bg-black/40 border border-gold/25 text-[10px] text-gold-light/80 font-tajawal backdrop-blur-sm">
-          {lng === 'ar'
-            ? 'اسحب للتدوير 360° • قرّب للتفاصيل'
-            : lng === 'fr'
-            ? 'Glisser pour pivoter 360° • Zoom'
-            : 'Drag to orbit 360° • Scroll to zoom'}
-        </div>
+        {/* Tashahhud Halaqa Quick Toggle when on Sitting / Tawarruk steps */}
+        {step.supportsTashahhudToggle && (
+          <div className="absolute top-2 start-3 z-20">
+            <button
+              type="button"
+              onClick={() => setEnableTashahhud((v) => !v)}
+              className={`px-3 py-1.5 rounded-full text-[11px] font-bold font-tajawal border backdrop-blur-md flex items-center gap-1.5 transition-all cursor-pointer shadow-lg ${
+                enableTashahhud
+                  ? 'bg-gold text-[#0B3B2C] border-gold'
+                  : 'bg-[#071A12]/80 text-gold-light border-gold/40 hover:bg-gold/20'
+              }`}
+            >
+              <Hand className="w-3.5 h-3.5" />
+              <span>{SALAT_UI_TEXT.tashahhudToggle[lng]}</span>
+            </button>
+          </div>
+        )}
 
-        {showSkeleton && (
-          <div className="pointer-events-none absolute bottom-2 end-3 z-10 px-2.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/50 text-[10px] text-emerald-200 font-tajawal backdrop-blur-sm flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>{SALAT_UI_TEXT.skeletonToggle[lng]}</span>
+        {/* Dynamic Discreet Anatomy Info Panel (Hands / Feet / Back) */}
+        {showAnatomyPanel && (
+          <div className="absolute bottom-2 start-3 end-3 sm:end-auto sm:max-w-[330px] z-20 p-3 rounded-2xl bg-[#061A12]/88 backdrop-blur-xl border border-gold/40 text-white shadow-2xl space-y-1.5">
+            <div className="flex items-center justify-between gap-2 pb-1 border-b border-gold/20">
+              <span className="text-[11px] font-bold font-tajawal text-gold flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5" />
+                {step.shortTitle[lng]}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAnatomyPanel(false)}
+                className="text-gold/70 hover:text-gold cursor-pointer"
+                aria-label="Close anatomy note"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="text-[10.5px] font-noto-naskh leading-snug space-y-1">
+              <p>
+                <strong className="text-gold-light font-tajawal">{SALAT_UI_TEXT.anatomyHandsLabel[lng]}:</strong>{' '}
+                <span className="text-emerald-50/90">{step.anatomyGuide.hands[lng]}</span>
+              </p>
+              <p>
+                <strong className="text-emerald-300 font-tajawal">{SALAT_UI_TEXT.anatomyFeetLabel[lng]}:</strong>{' '}
+                <span className="text-emerald-50/90">{step.anatomyGuide.feet[lng]}</span>
+              </p>
+              <p>
+                <strong className="text-gold font-tajawal">{SALAT_UI_TEXT.anatomyBackLabel[lng]}:</strong>{' '}
+                <span className="text-emerald-50/90">{step.anatomyGuide.back[lng]}</span>
+              </p>
+            </div>
           </div>
         )}
       </div>
 
       {/* Bottom Playback Bar */}
-      <div className="relative z-20 p-3 md:p-4 bg-[#061811]/90 backdrop-blur-xl border-t border-gold/30 space-y-2.5">
-        {/* Phase Labels */}
+      <div className="relative z-20 p-3 md:p-4 bg-[#061811]/92 backdrop-blur-xl border-t border-gold/30 space-y-2">
         <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-tajawal font-bold">
           {step.phases.map((phase, i) => (
             <button
@@ -1206,7 +819,6 @@ export default function PrayerViewer3D({
           ))}
         </div>
 
-        {/* Scrubber + Buttons */}
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -1226,7 +838,6 @@ export default function PrayerViewer3D({
             <RotateCcw className="w-4 h-4" />
           </button>
 
-          {/* Timeline Slider */}
           <div className="flex-1 flex flex-col gap-1">
             <input
               type="range"
@@ -1248,7 +859,6 @@ export default function PrayerViewer3D({
             </div>
           </div>
 
-          {/* Speed Selector */}
           <div className="flex items-center rounded-xl border border-gold/35 bg-black/35 p-0.5 flex-shrink-0">
             <button
               type="button"
